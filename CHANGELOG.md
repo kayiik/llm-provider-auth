@@ -16,11 +16,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   never replayed to a redirect target. A redirect now fails the request with
   an `EndpointError` with code `redirect`. This mirrors
   `gcp.TokenCache`'s `refuseRedirect`.
+- Fixed a reachable standard-library vulnerability reported by
+  `govulncheck`: GO-2026-6859 (HTTP/1 server crash due to a MaxBytesReader
+  header race in `net/http`), present in Go 1.27.3 and fixed in Go 1.27.4,
+  reachable through `gcp.TokenCache.exchange` and
+  `browseroauth.Config.tokenRequest`.
 
 ### Changed
 
-- CI now uses Go 1.27.3. This change landed on `main` after the `v0.0.2` tag
-  (commit `58526a7`, 2026-11-02) and is not yet released.
+- CI now uses Go 1.27.4 (bumped from 1.27.3 in this change; Go 1.27.3
+  landed on `main` after the `v0.0.2` tag in commit `58526a7`,
+  2026-11-02). Neither CI bump is released yet.
 
 ## [0.0.2] - 2026-11-02
 
