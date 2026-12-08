@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -200,5 +201,88 @@ func TestTokenResponseBodyIsBounded(t *testing.T) {
 	endpointErr := &EndpointError{}
 	if !errors.As(err, &endpointErr) || endpointErr.Code != "invalid_response" || !strings.Contains(endpointErr.Description, "exceeded") {
 		t.Fatalf("error=%v typed=%+v", err, endpointErr)
+	}
+}
+
+// TestValidateURLRequiresHTTPS pins which endpoints a browser OAuth flow may
+// name: https on any host, and plain http only on a loopback host, where a
+// local test server listens. Token and authorize requests carry codes,
+// secrets and refresh tokens, so they must not cross a network in cleartext.
+func TestValidateURLRequiresHTTPS(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{
+		"https://auth.example.test/authorize",
+		"http://127.0.0.1:8080/authorize",
+		"http://[::1]:8080/authorize",
+		"http://localhost:8080/authorize",
+	} {
+		config := Config{AuthorizeURL: raw, ClientID: "fixture-client", ClientAuthMode: ClientAuthModePublicPKCE}
+		if _, err := config.AuthorizationURL("http://127.0.0.1/callback"); err != nil {
+			t.Errorf("authorize URL %q: unexpected error: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{
+		"http://auth.example.test/authorize",
+		"http://192.0.2.10/authorize",
+		"http://[2001:db8::1]/authorize",
+		"http://localhost.example.test/authorize",
+		"http://127.0.0.1.example.test/authorize",
+		"ftp://auth.example.test/authorize",
+		"//auth.example.test/authorize",
+		"auth.example.test/authorize",
+	} {
+		config := Config{AuthorizeURL: raw, ClientID: "fixture-client", ClientAuthMode: ClientAuthModePublicPKCE}
+		_, err := config.AuthorizationURL("http://127.0.0.1/callback")
+		if err == nil || !strings.Contains(err.Error(), "authorize URL") {
+			t.Errorf("authorize URL %q: error = %v, want an authorize URL error", raw, err)
+		}
+	}
+}
+
+func TestTokenURLRequiresHTTPS(t *testing.T) {
+	t.Parallel()
+	config := Config{TokenURL: "http://tokens.example.test/token", ClientID: "fixture-client", ClientAuthMode: ClientAuthModePublicPKCE}
+	_, err := config.Refresh(context.Background(), "fixture-refresh")
+	if err == nil || !strings.Contains(err.Error(), "https") {
+		t.Fatalf("error = %v, want an https error", err)
+	}
+}
+
+// TestTokenRequestDoesNotFollowRedirects pins that the default client keeps a
+// token request on the endpoint the caller configured: a redirect is a token
+// error, and the redirect target never receives the request or its secret.
+func TestTokenRequestDoesNotFollowRedirects(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{
+		http.StatusMovedPermanently,
+		http.StatusFound,
+		http.StatusSeeOther,
+		http.StatusTemporaryRedirect,
+		http.StatusPermanentRedirect,
+	} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			t.Parallel()
+			targetCalls := new(atomic.Int32)
+			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				targetCalls.Add(1)
+				_, _ = w.Write([]byte(`{"access_token":"must-not-be-minted"}`))
+			}))
+			t.Cleanup(target.Close)
+			redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, target.URL, status)
+			}))
+			t.Cleanup(redirector.Close)
+
+			// No HTTPClient: the default client (with refuseRedirect) must be used.
+			config := Config{TokenURL: redirector.URL, ClientID: "fixture-client", ClientAuthMode: ClientAuthModePublicPKCE}
+			_, err := config.Refresh(context.Background(), "fixture-refresh")
+			endpointErr := &EndpointError{}
+			if !errors.As(err, &endpointErr) || endpointErr.StatusCode != status || endpointErr.Code != "redirect" {
+				t.Fatalf("error = %v, want a redirect endpoint error with HTTP %d", err, status)
+			}
+			if got := targetCalls.Load(); got != 0 {
+				t.Fatalf("redirect target received %d requests, want none", got)
+			}
+		})
 	}
 }

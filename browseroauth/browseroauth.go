@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -231,6 +232,12 @@ func (c Config) tokenRequest(ctx context.Context, form url.Values) (TokenEnvelop
 		return TokenEnvelope{}, endpointError(0, "transport", err.Error())
 	}
 	defer response.Body.Close()
+	if response.StatusCode >= 300 && response.StatusCode < 400 {
+		// A client that declines a redirect returns it here. Its target and
+		// body are not used: tokens must come only from the endpoint the
+		// caller configured.
+		return TokenEnvelope{}, endpointError(response.StatusCode, "redirect", "redirects are not followed")
+	}
 	raw, err := readBounded(response.Body)
 	if err != nil {
 		return TokenEnvelope{}, endpointError(response.StatusCode, "invalid_response", err.Error())
@@ -290,7 +297,15 @@ func (c Config) client() *http.Client {
 	if c.HTTPClient != nil {
 		return c.HTTPClient
 	}
-	return &http.Client{Timeout: defaultTimeout}
+	return &http.Client{Timeout: defaultTimeout, CheckRedirect: refuseRedirect}
+}
+
+// refuseRedirect stops the default client at the first redirect, so the
+// token request body (authorization code, client secret, refresh token) only
+// ever reaches the endpoint the caller configured. The client returns the
+// redirect response, which tokenRequest reports as an error.
+func refuseRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
 }
 
 func validateClientAndRedirect(clientID, redirectURI string) error {
@@ -304,12 +319,35 @@ func validateClientAndRedirect(clientID, redirectURI string) error {
 	return nil
 }
 
+// validateURL admits an https endpoint, or plain http on a loopback host
+// where a local test server listens. Token and authorize requests carry
+// authorization codes, client secrets and refresh tokens, so they must not
+// cross a network in cleartext. Errors omit the value, because a URL can
+// carry credentials in its userinfo or query.
 func validateURL(name, raw string) (*url.URL, error) {
 	parsed, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || !parsed.IsAbs() || parsed.Host == "" {
 		return nil, fmt.Errorf("%s must be an absolute URL", name)
 	}
-	return parsed, nil
+	switch parsed.Scheme {
+	case "https":
+		return parsed, nil
+	case "http":
+		if isLoopbackHost(parsed.Hostname()) {
+			return parsed, nil
+		}
+	}
+	return nil, fmt.Errorf("%s must use https; http is accepted only for a loopback host", name)
+}
+
+// isLoopbackHost reports whether host is localhost or a loopback IP literal.
+// Any other name could resolve to a remote address.
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.IsLoopback()
 }
 
 func randomValue() (string, error) {

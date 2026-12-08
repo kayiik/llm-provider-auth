@@ -43,6 +43,14 @@ clients, which require PKCE and never send a client secret, or
 `client_secret_post` for confidential clients, which require the secret and
 send it in token request bodies. Unknown and zero-valued modes are rejected.
 
+`browseroauth` authorize and token URLs must use `https`; plain `http` is
+accepted only for a loopback host, such as a local test server. Its default
+HTTP client does not follow redirects, because a token request carries the
+authorization code, client secret or refresh token; a redirect fails the
+request with an `EndpointError`. A client supplied through
+`Config.HTTPClient` should refuse redirects too, for example with a
+`CheckRedirect` function that returns `http.ErrUseLastResponse`.
+
 ## Quick Start
 
 ### Google Cloud Service Account (Vertex AI / Gemini)
