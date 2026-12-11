@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-11
+
 ### Fixed
 
 - `browseroauth`: authorize and token URLs must now use `https`; plain `http`
@@ -24,9 +26,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- CI now uses Go 1.27.4 (bumped from 1.27.3 in this change; Go 1.27.3
-  landed on `main` after the `v0.0.2` tag in commit `58526a7`,
-  2026-11-02). Neither CI bump is released yet.
+- CI now uses Go 1.27.5 (bumped from 1.27.3 through 1.27.4 in this
+  change; Go 1.27.3 landed on `main` after the `v0.0.2` tag in commit
+  `58526a7`, 2026-11-02). The 1.27.5 bump (#5) fixes four reachable
+  standard-library vulnerabilities reported by `govulncheck` under
+  Go 1.27.4 (GO-2026-7038, GO-2026-7049, GO-2026-7051, GO-2026-7052).
 
 ## [0.0.2] - 2026-11-02
 
