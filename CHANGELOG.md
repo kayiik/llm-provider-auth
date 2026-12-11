@@ -5,6 +5,18 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Releases are now published by a tag-triggered workflow instead of by
+  hand: it validates the tag (strict semver, main head or a resumable
+  staged draft, not retracted, newer than the latest published
+  release, CHANGELOG section present), runs CI, then stages and
+  publishes the release with the CHANGELOG section as notes. CI also
+  runs semantic workflow-wiring checks with self-tests against the
+  pre-fix shapes from the family release failures. No library
+  behaviour change.
+
+
 ## [0.0.3] - 2026-12-11
 
 ### Fixed
